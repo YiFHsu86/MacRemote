@@ -55,6 +55,24 @@ struct SettingsView: View {
                 PairingSection()
             }
 
+            Section {
+                TextField("中继地址（如 vps.example.com:47421）", text: $model.relayAddress)
+                    .textFieldStyle(.roundedBorder)
+                SecureField("中继口令", text: $model.relayToken)
+                    .textFieldStyle(.roundedBorder)
+                HStack {
+                    Image(systemName: model.snapshot.relayState == .online ? "checkmark.circle.fill" : "circle.dashed")
+                        .foregroundStyle(model.snapshot.relayState == .online ? .green : .secondary)
+                    Text(model.snapshot.relayState.label).font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("保存并连接", action: model.applyRelay)
+                }
+            } header: {
+                Text("外网中继")
+            } footer: {
+                Text("在外面（不在同一 Wi-Fi）时，iPhone 经你自己的 VPS 中继连到这台 Mac；画面和输入仍是端到端加密，中继看不到内容。地址留空即关闭。配置后在家扫一次码，或在家连一次，iPhone 会记住中继地址。")
+            }
+
             Section("选项") {
                 Toggle("允许远程键盘和指针", isOn: $model.inputAllowed)
                 Toggle("同步剪贴板（文本）", isOn: $model.clipboardSync)
@@ -178,8 +196,11 @@ struct PairingSection: View {
                                   systemImage: NetworkInfo.classify(a) == .tailscale ? "globe" : "wifi")
                                 .font(.caption.monospaced())
                         }
-                        if !link.addresses.contains(where: { NetworkInfo.classify($0) == .tailscale }) {
-                            Text("在外面用：Mac 和 iPhone 都装 Tailscale 并登录同一账号，二维码会自动带上 Tailscale 地址。")
+                        if let r = link.relay {
+                            Label("外网中继  \(r)", systemImage: "point.3.connected.trianglepath.dotted").font(.caption.monospaced())
+                        }
+                        if link.relay == nil, !link.addresses.contains(where: { NetworkInfo.classify($0) == .tailscale }) {
+                            Text("在外面用：在下方“外网中继”填你的 VPS 中继，或在 Mac 和 iPhone 上都装 Tailscale。")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         HStack {

@@ -12,6 +12,8 @@ struct SavedMac: Codable, Identifiable, Hashable {
     /// 用户手填的地址（VPN、域名等）。
     var customAddresses: [String] = []
     var port: UInt16
+    /// 外网中继地址（Mac 下发或手填）。
+    var relay: String?
     var lastConnected: Date?
     var lastRoute: String?
 
@@ -21,8 +23,9 @@ struct SavedMac: Codable, Identifiable, Hashable {
     }
 
     var routeSummary: String {
-        let kinds = Set(allAddresses.map { NetworkInfo.classify($0) })
-        return [AddressKind.lan, .tailscale, .other].filter(kinds.contains).map(\.label).joined(separator: " · ")
+        var kinds = Set(allAddresses.map { NetworkInfo.classify($0) })
+        if relay?.isEmpty == false { kinds.insert(.relay) }
+        return [AddressKind.lan, .tailscale, .other, .relay].filter(kinds.contains).map(\.label).joined(separator: " · ")
     }
 }
 
@@ -123,6 +126,7 @@ final class AppModel: ObservableObject {
         mac.name = accepted.macName
         mac.addresses = link.addresses
         mac.port = link.port
+        if let r = link.relay { mac.relay = r }
         upsert(mac)
         return mac
     }
@@ -135,6 +139,7 @@ final class AppModel: ObservableObject {
             mac.name = info.name
             if !info.addresses.isEmpty { mac.addresses = info.addresses }
             mac.port = info.port
+            if let r = info.relay { mac.relay = r }
         }
         upsert(mac)
         lastMacID = macID.uuidString

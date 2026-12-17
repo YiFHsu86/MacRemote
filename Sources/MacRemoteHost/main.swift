@@ -57,11 +57,16 @@ if arguments.contains("--headless") {
     let server = HostServer(config: config, store: FileDeviceStore(directory: dir))
     var lastLink: URL?
     var lastActive: String?
+    var lastRelay: String?
     server.onSnapshot = { s in
         if let e = s.error { print("[host] 错误：\(e)") }
         if let url = s.pairingLink?.url, url != lastLink {
             lastLink = url
             print("[host] 配对链接：\(url.absoluteString)")
+        }
+        if s.relayAddress != nil, s.relayState.label != lastRelay {
+            lastRelay = s.relayState.label
+            print("[host] 中继：\(s.relayState.label)")
         }
         let active = s.active.map { "\($0.name) @ \($0.address)" }
         if active != lastActive {
@@ -75,6 +80,9 @@ if arguments.contains("--headless") {
     }
     print("[host] 无界面模式 端口 \(config.port) 合成画面=\(config.synthetic) 存储 \(dir.path)")
     server.start()
+    if let relay = argumentValue("--relay") {
+        server.configureRelay(address: relay, token: argumentValue("--relay-token") ?? ProcessInfo.processInfo.environment["MACREMOTE_RELAY_TOKEN"])
+    }
     setvbuf(stdout, nil, _IOLBF, 0)
     RunLoop.main.run()
 } else {

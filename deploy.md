@@ -89,3 +89,16 @@
 
 ### 验证记录
 - swift test：30 项全部通过；--virtual-display-test 1280×800 HiDPI 通过
+
+## v0.6.0（2026-12-17）外网中继
+[2026-12-17] 用户要求外网连接。排查本机网络：默认出口走代理 TUN（utun4，出口 IP 为代理服务器），en0 仅 192.168.1.36、无公网 IPv6，路由器 NAT-PMP / UPnP 均无响应 → 无法直连，用户选择自建中继
+[2026-12-17] 新增 Relay/macremote_relay.py（Python 3 asyncio 单文件，无依赖）：Mac 常驻控制连接（HMAC-SHA256 挑战应答鉴权，口令不上线）、手机按 Mac ID 拨入、Mac 为每次来电建数据连接（HMAC 校验）、双向转发；心跳、每台 Mac 最多 16 个待接通；Relay/macremote-relay.service（systemd，DynamicUser 等加固）；Relay/deploy_relay.sh（scp + systemd 安装，首次生成随机口令）
+[2026-12-17] RemoteKit/Relay.swift：RelayProtocol（常量、HMAC、地址解析含 [IPv6]:port）、RelayDialer（手机端）、RelayAgent（Mac 端：控制连接、心跳、指数退避重连、口令错误不重试、来电建数据连接）；AddressKind.relay；HostInfo.relay；PairingLink 新增可选参数 r
+[2026-12-17] HostServer.configureRelay；经中继的连接以已启动的 NWConnection 交给 RemoteConnection（alreadyConnected）；快照带中继状态；配对链接带中继地址
+[2026-12-17] MacRemoteHost：设置新增“外网中继”（地址存偏好设置、口令存钥匙串、状态显示）；配对区显示中继地址；无界面模式 --relay / --relay-token
+[2026-12-17] iOS：SavedMac.relay（配对链接 / HostInfo 自动学习，可在 Mac 详情手填）；竞速时中继晚 0.4 秒起跑，局域网通则优先局域网；-MRForceRelay 测试参数
+
+### 验证记录
+- swift test：33 项全部通过（新增中继端到端：经中继配对 + 推流 + Mac 端识别线路为中继、Mac 不在线、口令错误不重试、地址解析）
+- 本机中继 + 无界面主机 + 模拟器：首次配对因 Bonjour 走了局域网（符合“局域网优先”设计）；加 -MRForceRelay 后用长期密钥经中继重连成功，主机显示“iPhone 18 Pro @ 中继”，1080p 60 fps
+- 待做：部署到 VPS（等待用户提供服务器与登录方式，安全组放行 TCP 47421）

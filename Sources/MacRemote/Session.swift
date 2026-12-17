@@ -158,15 +158,17 @@ final class Session: ObservableObject, Identifiable {
     // MARK: 多地址竞速
 
     private struct Candidate {
-        var endpoint: NWEndpoint
+        var endpoint: NWEndpoint?
         var route: String
         var address: String
+        /// 非空表示经中继拨号。
+        var relay: String? = nil
     }
 
     private func candidates() -> [Candidate] {
-        let (addresses, port, id): ([String], UInt16, UUID) = switch target {
-        case .pair(let l): (l.addresses, l.port, l.macID)
-        case .saved(let m): (model?.mac(m.id)?.allAddresses ?? m.allAddresses, model?.mac(m.id)?.port ?? m.port, m.id)
+        let (addresses, port, id, relay): ([String], UInt16, UUID, String?) = switch target {
+        case .pair(let l): (l.addresses, l.port, l.macID, l.relay)
+        case .saved(let m): (model?.mac(m.id)?.allAddresses ?? m.allAddresses, model?.mac(m.id)?.port ?? m.port, m.id, model?.mac(m.id)?.relay ?? m.relay)
         }
         var list = addresses.compactMap { a -> Candidate? in
             guard let p = NWEndpoint.Port(rawValue: port) else { return nil }
@@ -174,6 +176,13 @@ final class Session: ObservableObject, Identifiable {
         }
         if let bonjour = model?.browser.endpoint(for: id) {
             list.insert(Candidate(endpoint: bonjour, route: "局域网", address: "Bonjour"), at: 0)
+        }
+        if let relay, !relay.isEmpty {
+            list.append(Candidate(endpoint: nil, route: AddressKind.relay.label, address: relay, relay: relay))
+        }
+        // 测试用：simctl launch … -MRForceRelay YES（仅启动参数）
+        if UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["MRForceRelay"] != nil {
+            list.removeAll { $0.relay == nil }
         }
         return list
     }
@@ -190,8 +199,33 @@ final class Session: ObservableObject, Identifiable {
         var won = false
         var failures: [String] = []
         let total = list.count
+        let macID = self.macID
         for c in list {
-            let nw = NWConnection(to: c.endpoint, using: ConnectionParameters.tcp())
+            if let relayAddress = c.relay {
+                // 中继稍晚 0.4 秒起跑：在家时局域网先通，不绕道中继。
+                let delay = list.count > 1 ? 0.4 : 0
+                queue.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    guard !won, let macID else { return }
+                    let nw = RelayDialer.dial(relayAddress, macID: macID, queue: queue) { result in
+                        switch result {
+                        case .success(let nw):
+                            guard !won else { return nw.cancel() }
+                            won = true
+                            Task { @MainActor in self?.raceWon(nw, candidate: c, queue: queue, attempt: current) }
+                        case .failure(let e):
+                            failures.append("外网中继：\((e as? CloseReason)?.message.replacingOccurrences(of: "连接失败：", with: "") ?? e.localizedDescription)")
+                            if failures.count == total, !won {
+                                let summary = failures.joined(separator: "\n")
+                                Task { @MainActor in self?.raceFailed(summary, attempt: current) }
+                            }
+                        }
+                    }
+                    if let nw { Task { @MainActor in self?.racers.append(nw) } }
+                }
+                continue
+            }
+            guard let endpoint = c.endpoint else { continue }
+            let nw = NWConnection(to: endpoint, using: ConnectionParameters.tcp())
             nw.stateUpdateHandler = { [weak self] st in
                 switch st {
                 case .ready:

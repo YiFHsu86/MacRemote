@@ -27,6 +27,9 @@ final class HostModel: ObservableObject {
     @Published private(set) var micDriverInstalled = MicDriverInstaller.isInstalled
     @Published private(set) var micDeviceReady = AudioDevices.device(uid: AudioDevices.micUID) != nil
     @Published var micDriverMessage: String?
+    @AppStorage("relayAddress") var relayAddress = ""
+    @Published var relayToken = ""
+    private let relayKeychain = KeychainStore(service: "com.ifanhsu.macremote.host.relay")
     @AppStorage("micSwitchDefaultInput") var micSwitchDefaultInput = true {
         didSet { (server.micSink as? VirtualMicSink)?.switchDefaultInput = micSwitchDefaultInput }
     }
@@ -54,6 +57,8 @@ final class HostModel: ObservableObject {
         if !displays.contains(where: { $0.id == UInt32(displayID) }) { displayID = Int(CGMainDisplayID()) }
         server.selectDisplay(CGDirectDisplayID(displayID))
         server.onSnapshot = { [weak self] in self?.apply($0) }
+        relayToken = relayKeychain.get("token").map { String(decoding: $0, as: UTF8.self) } ?? ""
+        server.configureRelay(address: relayAddress, token: relayToken)
         if sharing { server.start() } else { server.requestSnapshot() }
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refreshSystemState() }
@@ -86,6 +91,14 @@ final class HostModel: ObservableObject {
     func requestAccessibility() {
         Permissions.requestAccessibility()
         Permissions.openAccessibilitySettings()
+    }
+
+    /// 保存并应用中继设置（地址存偏好设置，口令存钥匙串）；地址留空即关闭。
+    func applyRelay() {
+        relayAddress = relayAddress.trimmingCharacters(in: .whitespaces)
+        relayToken = relayToken.trimmingCharacters(in: .whitespaces)
+        if relayToken.isEmpty { relayKeychain.delete("token") } else { relayKeychain.set(Data(relayToken.utf8), for: "token") }
+        server.configureRelay(address: relayAddress, token: relayToken)
     }
 
     func installMicDriver() {

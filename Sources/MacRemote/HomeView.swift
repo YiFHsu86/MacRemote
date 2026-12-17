@@ -175,6 +175,14 @@ struct MacEditView: View {
                     Text("用自己的 VPN 或固定域名时填写。连接时所有地址同时尝试，先通的用。端口 \(mac.port)。")
                 }
                 Section {
+                    TextField("如 vps.example.com:47421", text: Binding(get: { mac.relay ?? "" }, set: { mac.relay = $0.isEmpty ? nil : $0 }))
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                } header: {
+                    Text("外网中继")
+                } footer: {
+                    Text("不在同一 Wi-Fi 时经中继连接。Mac 开启中继后，在家连一次会自动填好。")
+                }
+                Section {
                     Button("忘记这台 Mac", role: .destructive) {
                         model.forget(mac)
                         dismiss()
